@@ -13,6 +13,7 @@ import {
 } from '@/app/actions';
 import UploadArquivo from '@/components/UploadArquivo';
 import CopiarTexto from '@/components/CopiarTexto';
+import DetalheAtualizacao from '@/components/DetalheAtualizacao';
 
 const SECOES = [
   ['cadastro', 'Cadastro', 'green'],
@@ -26,10 +27,12 @@ export default async function AbaDossie({ c, membros, searchParams }) {
   const sec = SECOES.some(([k]) => k === searchParams.sec) ? searchParams.sec : 'cadastro';
   const supabase = createClient();
 
-  const [{ data: acessos }, { data: arquivos }, { data: respostas }] = await Promise.all([
+  const [{ data: acessos }, { data: arquivos }, { data: respostas }, { data: atualizacoes }] = await Promise.all([
     supabase.from('acessos').select('*').eq('cliente_id', c.id).order('criado_em'),
     supabase.from('arquivos').select('*').eq('cliente_id', c.id).order('criado_em', { ascending: false }),
     supabase.from('assessment_respostas').select('*').eq('cliente_id', c.id).order('criado_em', { ascending: false }),
+    // Atualização cadastral do Ambição (se a tabela não existir, só não aparece)
+    supabase.from('atualizacoes_cadastrais').select('*').eq('cliente_id', c.id).order('criado_em', { ascending: false }),
   ]);
 
   let links = {};
@@ -44,7 +47,7 @@ export default async function AbaDossie({ c, membros, searchParams }) {
     cadastro: c.cnpj && c.segmento ? 'Completo' : 'Incompleto',
     contatos: `${membros.length} ${membros.length === 1 ? 'pessoa' : 'pessoas'}`,
     acessos: `${(acessos || []).filter((a) => a.liberado).length} de ${(acessos || []).length} liberados`,
-    formularios: `${(c.formulario ? 1 : 0) + (respostas || []).length} respostas`,
+    formularios: `${(c.formulario ? 1 : 0) + (respostas || []).length + (atualizacoes || []).length} respostas`,
     arquivos: `${(arquivos || []).length} arquivos`,
   };
 
@@ -241,6 +244,23 @@ export default async function AbaDossie({ c, membros, searchParams }) {
                 </div>
               ) : null}
             </section>
+            {(atualizacoes || []).length ? (
+              <section className="card">
+                <div className="entre">
+                  <h2 className="h2">Atualização cadastral</h2>
+                  <Link href="/atualizacoes" className="small" style={{ fontWeight: 600 }}>Ver todas as respostas</Link>
+                </div>
+                {atualizacoes.map((a) => (
+                  <div key={a.id} className="card-2 pilha">
+                    <div className="entre">
+                      <span style={{ fontWeight: 600 }}>{a.nome}</span>
+                      <span className="small muted">{fmtDataHora(a.criado_em)}</span>
+                    </div>
+                    <DetalheAtualizacao resposta={a} />
+                  </div>
+                ))}
+              </section>
+            ) : null}
             <section className="card">
               <div className="entre">
                 <h2 className="h2">Assessment</h2>
