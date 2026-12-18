@@ -6,15 +6,17 @@ import { useRouter } from 'next/navigation';
 import Escolha from './Escolha';
 import Horario from './Horario';
 import { PRIORIDADES, STATUS, atrasada, corPrioridade, corStatus, fmtPrazo, fmtQuando } from '@/lib/tarefas';
-import { corAvatar, iniciais } from '@/lib/util';
+import { corAvatar, fmtData, iniciais } from '@/lib/util';
 import {
   adicionarSubtarefa,
   alternarSubtarefa,
+  arquivarTarefa,
   atualizarTarefa,
   excluirTarefa,
   publicarAtualizacao,
   removerAtualizacao,
   removerSubtarefa,
+  restaurarTarefa,
 } from '@/app/actions-tarefas';
 
 function Avatar({ nome, id, tamanho = 30 }) {
@@ -93,8 +95,25 @@ export default function TarefaEditor({ tarefa: inicial, subtarefas: subsIniciais
   const pct = subs.length ? Math.round((feitas / subs.length) * 100) : 0;
   const grupo = grupos.find((g) => g.id === t.grupo_id);
 
+  // A coluna só existe depois de rodar supabase/tarefas-arquivo.sql
+  const temArquivo = Object.prototype.hasOwnProperty.call(inicial, 'arquivada_em');
+
   return (
     <>
+      {t.arquivada_em ? (
+        <div className="aviso t-gray entre" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <span>Esta tarefa está no <Link href={`/setor/${setor}/arquivo`}>Arquivo</Link> desde {fmtData(t.arquivada_em)} e não aparece no quadro.</span>
+          <button
+            type="button"
+            className="btn btn-sec"
+            style={{ padding: '8px 14px' }}
+            disabled={salvando}
+            onClick={() => acao(() => restaurarTarefa({ id: t.id, setor }), () => setT((x) => ({ ...x, arquivada_em: null })))}
+          >
+            Restaurar para o quadro
+          </button>
+        </div>
+      ) : null}
       <div className="pilha-p">
         <span className="small muted">
           <Link href={`/setor/${setor}`}>{inicial.setorNome}</Link>
@@ -268,7 +287,20 @@ export default function TarefaEditor({ tarefa: inicial, subtarefas: subsIniciais
                 </span>
               </div>
             ) : (
-              <button type="button" className="btn-perigo" style={{ alignSelf: 'flex-start' }} onClick={() => setConfirmar(true)}>Excluir tarefa</button>
+              <div className="linha" style={{ gap: 10 }}>
+                {temArquivo && !t.arquivada_em && t.status === 'Feito' ? (
+                  <button
+                    type="button"
+                    className="btn btn-sec"
+                    disabled={salvando}
+                    title="Tira a tarefa do quadro. Ela fica no Arquivo do setor e pode voltar."
+                    onClick={() => acao(() => arquivarTarefa({ id: t.id, setor }), () => setT((x) => ({ ...x, arquivada_em: new Date().toISOString() })))}
+                  >
+                    Arquivar tarefa
+                  </button>
+                ) : null}
+                <button type="button" className="btn-perigo" onClick={() => setConfirmar(true)}>Excluir tarefa</button>
+              </div>
             )}
           </section>
         </div>

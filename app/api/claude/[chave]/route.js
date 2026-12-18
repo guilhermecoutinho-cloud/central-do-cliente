@@ -100,7 +100,10 @@ function criarDb() {
       return data || [];
     },
     async atualizarTarefa(id, dados) {
-      const { error } = await sb.from('tarefas').update(dados).eq('id', id);
+      // Tarefa reaberta sai do arquivo e volta para o quadro
+      const comArquivo = dados.status && dados.status !== 'Feito' ? { ...dados, arquivada_em: null } : dados;
+      let { error } = await sb.from('tarefas').update(comArquivo).eq('id', id);
+      if (error && comArquivo !== dados && /arquivada_em/.test(error.message)) ({ error } = await sb.from('tarefas').update(dados).eq('id', id));
       checar(error);
     },
     async registrar(itens) {

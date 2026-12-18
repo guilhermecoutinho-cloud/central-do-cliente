@@ -19,6 +19,7 @@ function limpar(t, max = 500) {
 function revalidarSetor(setor, tarefaId) {
   revalidatePath(`/setor/${setor}`);
   revalidatePath(`/setor/${setor}/painel`);
+  revalidatePath(`/setor/${setor}/arquivo`);
   if (setor === 'financeiro') {
     revalidatePath('/financeiro/pagamentos');
     revalidatePath('/financeiro/faturamento');
@@ -120,7 +121,13 @@ export async function atualizarTarefa({ id, setor, campo, valor, rotulo }) {
   if (campo === 'status') dados.concluida_em = v === 'Feito' ? new Date().toISOString() : null;
 
   const supabase = createClient();
-  const { error } = await supabase.from('tarefas').update(dados).eq('id', id);
+  // Tarefa que volta a ficar aberta sai do arquivo e reaparece no quadro
+  if (campo === 'status' && v !== 'Feito') dados.arquivada_em = null;
+  let { error } = await supabase.from('tarefas').update(dados).eq('id', id);
+  if (error && /arquivada_em/.test(error.message)) {
+    delete dados.arquivada_em;
+    ({ error } = await supabase.from('tarefas').update(dados).eq('id', id));
+  }
   checar(error);
 
   const nomes = { status: 'o status', prioridade: 'a prioridade', responsavel: 'o responsável', prazo: 'o prazo', grupo_id: 'o grupo', titulo: 'o nome', descricao: 'a descrição' };
@@ -135,6 +142,50 @@ export async function excluirTarefa({ id, setor }) {
   checar(error);
   revalidarSetor(setor);
   redirect(`/setor/${setor}`);
+}
+
+// ---------------------------------------------------------------- Arquivo
+
+const SEM_ARQUIVO = 'Falta ativar o arquivo de tarefas: rode o arquivo supabase/tarefas-arquivo.sql no Supabase.';
+
+function checarArquivo(error) {
+  if (error && /arquivada_em/.test(error.message)) throw new Error(SEM_ARQUIVO);
+  checar(error);
+}
+
+// Arquiva de uma vez as tarefas "Feito" dos grupos que estão na tela
+export async function arquivarConcluidas({ setor, grupoIds }) {
+  if (!SLUGS.includes(setor)) throw new Error('Setor inválido.');
+  const ids = (Array.isArray(grupoIds) ? grupoIds : []).filter((x) => typeof x === 'string').slice(0, 300);
+  if (!ids.length) return 0;
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from('tarefas')
+    .update({ arquivada_em: new Date().toISOString() })
+    .eq('setor', setor)
+    .eq('status', 'Feito')
+    .is('arquivada_em', null)
+    .in('grupo_id', ids)
+    .select('id');
+  checarArquivo(error);
+  revalidarSetor(setor);
+  return (data || []).length;
+}
+
+export async function arquivarTarefa({ id, setor }) {
+  const supabase = createClient();
+  const { error } = await supabase.from('tarefas').update({ arquivada_em: new Date().toISOString() }).eq('id', id);
+  checarArquivo(error);
+  await registrar(supabase, id, 'arquivou a tarefa');
+  revalidarSetor(setor, id);
+}
+
+export async function restaurarTarefa({ id, setor }) {
+  const supabase = createClient();
+  const { error } = await supabase.from('tarefas').update({ arquivada_em: null }).eq('id', id);
+  checarArquivo(error);
+  await registrar(supabase, id, 'tirou a tarefa do arquivo');
+  revalidarSetor(setor, id);
 }
 
 // ---------------------------------------------------------------- Subtarefas
@@ -194,4 +245,12 @@ export async function alternarAcessoSetor({ user_id, setor, liberar }) {
     : await supabase.from('equipe_setores').delete().eq('user_id', user_id).eq('setor', setor);
   checar(error);
   revalidatePath('/');
+}
+
+// Botão "Restaurar" da tela de Arquivo (formulário)
+export async function restaurarDoArquivo(formData) {
+  const id = String(formData.get('id') || '');
+  const setor = String(formData.get('setor') || '');
+  if (!id || !SLUGS.includes(setor)) throw new Error('Tarefa inválida.');
+  await restaurarTarefa({ id, setor });
 }

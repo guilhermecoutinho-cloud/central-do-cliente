@@ -10,7 +10,7 @@ import CriarComIA from './CriarComIA';
 import Horario from './Horario';
 import { CORES_GRUPO, PRIORIDADES, STATUS, atrasada, corPrioridade, corStatus, fmtPrazo } from '@/lib/tarefas';
 import { corAvatar, iniciais } from '@/lib/util';
-import { atualizarTarefa, criarGrupo, criarTarefa, excluirGrupo, renomearGrupo } from '@/app/actions-tarefas';
+import { arquivarConcluidas, atualizarTarefa, criarGrupo, criarTarefa, excluirGrupo, renomearGrupo } from '@/app/actions-tarefas';
 
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
@@ -39,7 +39,7 @@ function CampoNovaTarefa({ onAdicionar }) {
   );
 }
 
-export default function Quadro({ setor, secao = null, titulo = null, grupos, tarefas: iniciais_, equipe, hoje, visaoInicial = 'tabela', iaAtiva = false, temHorario = false }) {
+export default function Quadro({ setor, secao = null, titulo = null, grupos, tarefas: iniciais_, equipe, hoje, visaoInicial = 'tabela', iaAtiva = false, temHorario = false, temArquivo = false }) {
   const router = useRouter();
   const [tarefas, setTarefas] = useState(iniciais_);
   const [visao, setVisao] = useState(visaoInicial);
@@ -55,6 +55,7 @@ export default function Quadro({ setor, secao = null, titulo = null, grupos, tar
   const [arrastando, setArrastando] = useState(null);
   const [alvo, setAlvo] = useState(null);
   const [mes, setMes] = useState(hoje.slice(0, 7));
+  const [confirmarArquivo, setConfirmarArquivo] = useState(false);
   const [, iniciar] = useTransition();
 
   useEffect(() => setTarefas(iniciais_), [iniciais_]);
@@ -136,6 +137,26 @@ export default function Quadro({ setor, secao = null, titulo = null, grupos, tar
         router.refresh();
       } catch (err) {
         avisarErro(err);
+      }
+    });
+  }
+
+  // Tira do quadro todas as tarefas "Feito" (de qualquer pessoa) e manda para o Arquivo do setor
+  const concluidas = tarefas.filter((t) => t.status === 'Feito' && !t.temp);
+  function arquivarFeitas() {
+    setConfirmarArquivo(false);
+    const ids = new Set(concluidas.map((t) => t.id));
+    const antes = tarefas;
+    setTarefas((lista) => lista.filter((t) => !ids.has(t.id)));
+    iniciar(async () => {
+      try {
+        const n = await arquivarConcluidas({ setor: setor.slug, grupoIds: grupos.map((g) => g.id) });
+        setOk(`${n} ${n === 1 ? 'tarefa feita foi para o Arquivo' : 'tarefas feitas foram para o Arquivo'}.`);
+        setTimeout(() => setOk(''), 4000);
+        router.refresh();
+      } catch (e) {
+        setTarefas(antes);
+        avisarErro(e);
       }
     });
   }
@@ -259,12 +280,30 @@ export default function Quadro({ setor, secao = null, titulo = null, grupos, tar
         </div>
         <div className="linha">
           <SetorAbas slug={setor.slug} ativo="tarefas" />
+          {temArquivo && concluidas.length > 0 && !confirmarArquivo ? (
+            <button type="button" className="btn btn-sec" onClick={() => setConfirmarArquivo(true)} title="Tira do quadro as tarefas com status Feito. Elas ficam no Arquivo e podem voltar.">
+              Arquivar feitas ({concluidas.length})
+            </button>
+          ) : null}
           {iaAtiva ? (
             <button type="button" className="btn" onClick={() => setIaAberta(true)} disabled={iaAberta}>Criar com IA</button>
           ) : null}
           <button type="button" className="btn btn-sec" onClick={() => setNovoGrupo({ nome: '', cor: 'blue' })}>+ Novo grupo</button>
         </div>
       </div>
+
+      {confirmarArquivo ? (
+        <div className="aviso t-gray entre q-arquivar" role="alert">
+          <span>
+            Arquivar {concluidas.length === 1 ? 'a tarefa feita' : `as ${concluidas.length} tarefas feitas`} deste quadro? {concluidas.length === 1 ? 'Ela sai' : 'Elas saem'} daqui, mas {concluidas.length === 1 ? 'fica' : 'ficam'} no{' '}
+            <Link href={`/setor/${setor.slug}/arquivo`}>Arquivo</Link> com comentários e histórico, e {concluidas.length === 1 ? 'pode' : 'podem'} voltar quando quiser.
+          </span>
+          <span className="linha" style={{ gap: 8 }}>
+            <button type="button" className="btn btn-p" onClick={arquivarFeitas}>Arquivar</button>
+            <button type="button" className="btn btn-p btn-sec" onClick={() => setConfirmarArquivo(false)}>Cancelar</button>
+          </span>
+        </div>
+      ) : null}
 
       {iaAberta ? (
         <CriarComIA

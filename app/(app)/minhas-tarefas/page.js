@@ -17,12 +17,17 @@ export default async function MinhasTarefas() {
       convidarGoogle = !eg && !(g || []).length;
     }
     // Abertas + concluídas nos últimos 7 dias
-    const { data, error } = await supabase
-      .from('tarefas')
-      .select('id, titulo, setor, status, prazo, concluida_em')
-      .eq('responsavel', perfil.id)
-      .or(`status.neq.Feito,concluida_em.gte.${somarDias(hoje, -7)}`)
-      .order('prazo', { ascending: true, nullsFirst: false });
+    const buscar = (soAtivas) => {
+      let q = supabase
+        .from('tarefas')
+        .select('id, titulo, setor, status, prazo, concluida_em')
+        .eq('responsavel', perfil.id)
+        .or(`status.neq.Feito,concluida_em.gte.${somarDias(hoje, -7)}`);
+      if (soAtivas) q = q.is('arquivada_em', null); // as arquivadas ficam só no Arquivo do setor
+      return q.order('prazo', { ascending: true, nullsFirst: false });
+    };
+    let { data, error } = await buscar(true);
+    if (error && /arquivada_em/.test(error.message)) ({ data, error } = await buscar(false));
     if (error) throw new Error(error.message);
     tarefas = data || [];
   }

@@ -21,14 +21,30 @@ export default async function QuadroServidor({ setor, secao = null, titulo = nul
 
   const ids = (grupos || []).map((g) => g.id);
   const CAMPOS = 'id, titulo, status, prioridade, responsavel, prazo, grupo_id, criado_em, tarefa_subtarefas(feito), tarefa_atualizacoes(count)';
-  const buscar = (campos) => supabase.from('tarefas').select(campos).eq('setor', setor.slug).in('grupo_id', ids).order('criado_em');
-  let [{ data: tarefas, error: eTarefas }, { data: equipe }] = await Promise.all([
-    ids.length ? buscar(CAMPOS + ', hora_inicio, hora_fim') : Promise.resolve({ data: [] }),
+  const buscar = (campos, soAtivas) => {
+    let q = supabase.from('tarefas').select(campos).eq('setor', setor.slug).in('grupo_id', ids);
+    if (soAtivas) q = q.is('arquivada_em', null);
+    return q.order('criado_em');
+  };
+  // Antes de rodar tarefas-horario.sql / tarefas-arquivo.sql as colunas novas não existem:
+  // tenta com tudo e vai tirando o que faltar.
+  let tarefas = [];
+  let temHorario = false;
+  let temArquivo = false;
+  const [resultado, { data: equipe }] = await Promise.all([
+    (async () => {
+      if (!ids.length) return { data: [], horario: true, arquivo: true };
+      for (const [horario, arquivo] of [[true, true], [true, false], [false, true], [false, false]]) {
+        const { data, error: e } = await buscar(CAMPOS + (horario ? ', hora_inicio, hora_fim' : ''), arquivo);
+        if (!e) return { data, horario, arquivo };
+      }
+      return { data: [], horario: false, arquivo: false };
+    })(),
     supabase.from('equipe').select('user_id, nome').order('nome'),
   ]);
-  // Antes de rodar o tarefas-horario.sql a coluna de horário não existe: carrega sem ela
-  const temHorario = !eTarefas;
-  if (eTarefas) ({ data: tarefas } = await buscar(CAMPOS));
+  tarefas = resultado.data || [];
+  temHorario = resultado.horario;
+  temArquivo = resultado.arquivo;
 
   const lista = (tarefas || []).map((t) => ({
     id: t.id,
@@ -58,6 +74,7 @@ export default async function QuadroServidor({ setor, secao = null, titulo = nul
       visaoInicial={visao}
       iaAtiva={!!(process.env.GEMINI_API_KEY || '').trim()}
       temHorario={temHorario}
+      temArquivo={temArquivo}
     />
   );
 }
